@@ -1,0 +1,210 @@
+/* Design tokens and layered palette */
+:root{
+  /* base layers */
+  --bg-dark: #070711;            /* body / background */
+  --container-bg: #0B0B18;       /* main container */
+  --card-bg: #111225;            /* card / panel */
+  --input-bg: #0D0D1A;           /* inputs */
+  --border: #292943;             /* subtle borders */
+  --divider: rgba(168,168,192,0.16); /* stronger neutral divider for visibility */
+
+  /* text */
+  --text-primary: #F5F5F7;       /* main text */
+  --text-secondary: #A8A8C0;     /* secondary / muted */
+
+  /* accents */
+  --accent: #7C3CFF;             /* purple highlight */
+  --accent-600: #5a2dff;
+  --success: #1f7a3a;            /* green */
+  --warning: #ffb84d;            /* orange/yellow */
+  --danger: #d9534f;             /* red */
+
+  /* controls */
+  --focus-ring: rgba(124,77,255,0.16);
+  --radius-lg: 12px;
+  --shadow-strong: 0 18px 50px rgba(2,2,2,0.6);
+}
+
+/* Backwards-compatible aliases (some existing code used these names) */
+:root{ --bg-dark-fallback: var(--bg-dark); }
+
+/* Base page */
+body, .app-root{
+  margin: 0;
+  font-family: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  background-color: var(--bg-dark);
+  color: var(--text-primary);
+  min-height: 100vh;
+  display: flex; align-items: center; justify-content: center; padding: 48px;
+  -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale;
+}
+
+/* subtle textured background using layered gradients */
+.bg-dots{ position: absolute; inset: 0; background-image: radial-gradient(rgba(124,77,255,0.02) 1px, transparent 1px); background-size: 24px 24px; opacity: 0.03; pointer-events: none; }
+.bg-accent-circle{ position:absolute; width:720px; height:720px; right:-200px; top:-160px; background: radial-gradient(circle at 30% 30%, rgba(124,77,255,0.12), rgba(124,77,255,0.03) 30%, transparent 60%); filter: blur(30px); pointer-events:none; }
+
+.center-card{ width: min(1200px, 96%); border-radius: 16px; padding: 22px; position: relative; margin: 0 auto; }
+.inner-card{
+  border-radius: var(--radius-lg); background: var(--card-bg); color: var(--text-primary); overflow: hidden; border: 1px solid rgba(255,255,255,0.08);
+  box-shadow: var(--shadow-strong), 0 6px 18px rgba(0,0,0,0.5);
+  transition: transform .12s ease, box-shadow .15s ease;
+}
+.inner-card:hover{ transform: translateY(-3px); }
+
+/* Header / logo */
+.logo{ display:flex; align-items:center; justify-content:center; }
+.heading{ color: var(--text-primary); letter-spacing: -0.6px; margin:0; font-weight:700 }
+
+.lead{ color: var(--text-secondary); margin:0 }
+
+/* header nav devlab */
+header nav .small.text-muted{ color: var(--text-primary); opacity: 0.85 }
+header .badge{ color: var(--accent); font-weight:700 }
+
+/* Form controls — scoped more specifically to avoid !important */
+.inner-card .form-control, .inner-card .form-select {
+  background: var(--input-bg); color: var(--text-primary); border: 1px solid var(--border); border-radius: 10px;
+  box-shadow: none; padding: .78rem .95rem; transition: box-shadow .12s ease, border-color .12s ease;
+}
+.inner-card .form-control::placeholder{ color: #6f6f86 }
+.inner-card .form-label{ color: var(--text-secondary); font-size: 0.95rem; }
+.inner-card .form-control:focus, .inner-card .form-select:focus{
+  box-shadow: 0 0 0 0.35rem var(--focus-ring); border-color: var(--accent-600);
+  outline: none;
+}
+
+/* input-group button (show password) */
+.input-group .btn{ border-radius: 8px; border: 1px solid var(--border); background: transparent; color: var(--text-primary) }
+
+/* Buttons */
+.btn-accent{
+  background: linear-gradient(180deg, var(--accent), var(--accent-600));
+  color: #fff; border: none; padding: .7rem 1rem; border-radius: 10px; font-weight: 700;
+  box-shadow: 0 14px 40px rgba(124,77,255,0.10); transition: transform .12s ease, box-shadow .14s ease, opacity .12s;
+}
+.btn-accent:hover{ transform: translateY(-2px); box-shadow: 0 22px 48px rgba(124,77,255,0.16); }
+/* Ensure enabled look is always high contrast (avoid inherited opacity)
+   and define disabled state explicitly */
+.btn-accent:disabled, .btn-accent[disabled]{ opacity: 0.6; filter: none; cursor: not-allowed }
+
+/* label beside icon */
+.btn-label{ margin-left: 0.6rem; font-weight:600; }
+.btn-outline-light{ border-color: rgba(255,255,255,0.06); color: var(--text-secondary); background: transparent; border-radius: 10px; padding:.65rem .95rem }
+.btn-outline-light:hover{ background: rgba(255,255,255,0.02); color: var(--text-primary); }
+.btn-success{ background: linear-gradient(180deg, var(--success), #166632); color: #fff; border: none; border-radius:10px; }
+.btn-primary{ background: linear-gradient(180deg, var(--accent), var(--accent-600)); border: none; color: #fff; border-radius:10px; box-shadow: 0 10px 30px rgba(124,77,255,0.12); }
+.btn-sm{ padding: .25rem .45rem; font-size: .82rem }
+
+/* destructive */
+.btn-danger{ background: linear-gradient(180deg, var(--danger), #b43a3a); color:#fff; border-radius:8px }
+
+/* Force muted text color to readable secondary tone (overrides bootstrap) */
+.text-muted{ color: var(--text-secondary) !important }
+
+/* Card title small counters */
+.card-title small{ color: var(--text-secondary); font-weight:600 }
+#credCount, #targetCount{ color: var(--text-primary); font-weight:700 }
+
+/* Footer */
+.app-footer{ color: var(--text-secondary); }
+
+/* Credential number and labels */
+.panel-list .cred-row div:first-child{ color: var(--text-secondary); font-weight:700; text-align:left }
+
+/* make action icons/buttons stand out */
+.cred-actions .btn{ color: var(--text-primary); border-color: rgba(255,255,255,0.04) }
+.cred-actions .btn:hover{ background: rgba(124,77,255,0.04); color: var(--accent) }
+
+/* ensure delete button is recognizable */
+.cred-actions .btn-danger{ background: linear-gradient(180deg, var(--danger), #b43a3a); border: none }
+
+/* ensure credential pass masks are visible */
+.cred-pass{ color: var(--text-secondary); font-weight:600 }
+.cred-pass[data-visible="true"]{ color: var(--text-primary); font-weight:700 }
+
+
+/* Panels */
+.results-card{ background: linear-gradient(180deg, var(--card-bg), rgba(17,18,37,0.96)); border-radius:12px; border:1px solid rgba(255,255,255,0.08); }
+.card-title{ color: var(--text-primary); font-weight: 700 }
+.panel-list li{ display:flex; align-items:center; justify-content:space-between; gap: 12px; padding: 12px 14px; border-bottom: 1px solid var(--divider); color:var(--text-primary); }
+.panel-list li:last-child{ border-bottom: none }
+.panel-list li > div { flex: 1 1 auto }
+.panel-list li .d-flex.align-items-center { flex: 0 0 auto }
+.results-toolbar{ justify-content:flex-end }
+@media (max-width: 720px){ .panel-list li{ flex-direction:column; align-items:flex-start } .results-toolbar{ justify-content:flex-start; flex-wrap:wrap } }
+.results-panel{ background: var(--card-bg); color:var(--text-primary); font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, 'Roboto Mono', 'Courier New', monospace; font-size:0.95rem; border-radius:10px; }
+
+/* Credentials list specifics: rows look like a table */
+.panel-list .cred-row{ display:grid; grid-template-columns: 36px 1fr 1fr auto; gap:12px; align-items:center }
+.panel-list .cred-user{ color: var(--text-primary); font-weight:600 }
+.panel-list .cred-pass{ color: var(--text-secondary); font-family: ui-monospace, Menlo, monospace }
+.panel-list .cred-pass[data-visible="true"]{ color: var(--text-primary) }
+.panel-list .cred-actions button{ margin-left:6px }
+
+/* small UI polish */
+.heading{ text-shadow: 0 6px 18px rgba(124,77,255,0.06); }
+.heading::after{ content:''; display:block; width:64px; height:6px; background: linear-gradient(90deg, rgba(124,77,255,1), rgba(124,77,255,0.6)); border-radius:6px; margin-top:12px; box-shadow: 0 6px 22px rgba(124,77,255,0.08); }
+.app-footer{ margin-top:18px; opacity:0.6 }
+
+/* Panel cards (distinct boxes with graphite / soft-black variations) */
+.panel-card{ border-radius:12px; border:1px solid rgba(255,255,255,0.08); box-shadow: 0 8px 28px rgba(2,2,2,0.6); overflow:hidden; background: linear-gradient(180deg, rgba(255,255,255,0.01), rgba(255,255,255,0.005)); }
+.panel-card .card-body{ padding: 16px; }
+.panel-card .card-title{ margin:0 0 8px 0; color: #f6f6f6; font-size:1rem }
+.panel-graphite{ background: linear-gradient(180deg, #141417, #0e0e10); }
+.panel-dark{ background: linear-gradient(180deg, #0e0f10, #080809); }
+
+/* Make sure panel text is high-contrast */
+.panel-card, .panel-card .panel-list, .panel-card .card-title { color: #eaeaea; }
+
+/* Results container and item styles for readable output */
+.results-container{ background: linear-gradient(180deg, rgba(124,77,255,0.02), rgba(17,18,37,0.02)); padding: 12px; border-radius: 10px; }
+.result-summary{ margin-bottom: 12px; color: var(--text-secondary); font-size: 0.95rem }
+.result-item{ background: rgba(255,255,255,0.02); border: 1px solid rgba(255,255,255,0.02); border-radius: 10px; padding: 12px; margin-bottom: 12px; display:flex; flex-direction:column; gap:10px }
+/* add clear divider between results for better hierarchy without heavy borders */
+.results-container .result-item{ border-bottom: 1px solid var(--divider); }
+.results-container .result-item:last-child{ border-bottom: none }
+.result-row{ display:flex; align-items:center; gap:12px; justify-content:space-between }
+.result-info{ display:flex; gap:12px; align-items:center }
+.result-user{ font-weight:700; color:var(--text-primary) }
+.result-pass{ color:var(--text-secondary); font-family: ui-monospace, SFMono-Regular, Menlo, monospace }
+.result-badge{ padding:6px 10px; border-radius:999px; font-weight:700; font-size:0.86rem }
+.badge-success{ background: linear-gradient(180deg,var(--success), #166632); color:#fff }
+.badge-fail{ background: linear-gradient(180deg,var(--danger), #b43a3a); color:#ffffff; border:none; }
+.result-meta{ color: var(--text-secondary); font-size:0.9rem }
+.snippet-toggle{ background: transparent; border: none; color: var(--accent); cursor: pointer; padding: 6px }
+.result-snippet{ background: var(--input-bg); border-radius:8px; padding:8px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; white-space:pre-wrap; overflow:auto; max-height:220px }
+
+/* status-specific result items */
+.result-item.occupied{ border-left: 4px solid var(--warning); background: linear-gradient(90deg, rgba(255,184,77,0.03), transparent) }
+.result-item.unreachable{ border-left: 4px solid var(--danger); background: linear-gradient(90deg, rgba(217,83,79,0.03), transparent) }
+.result-item.available{ border-left: 4px solid var(--success); background: linear-gradient(90deg, rgba(31,122,58,0.03), transparent) }
+
+/* keep result area fixed height with internal scroll */
+.results-area .results-container{ height:100%; overflow:auto }
+
+/* Button variants for accessibility */
+.btn-outline-light{ border: 1px solid rgba(255,255,255,0.09); color: #e6e6e6; background: transparent; border-radius: 10px; padding:.65rem .95rem }
+.btn-outline-light:hover{ background: rgba(255,255,255,0.02); }
+
+/* Ensure primary buttons are solid, full-contrast and accessible */
+/* .btn-accent is defined earlier using --accent variables; define focus state consistently here */
+.btn-accent:focus{ box-shadow: 0 0 0 4px var(--focus-ring); }
+.btn-success:focus{ box-shadow: 0 0 0 4px rgba(40,167,69,0.12); }
+
+/* focus for accessibility */
+button:focus, a:focus, .form-control:focus { outline: 3px solid rgba(255,255,255,0.04); outline-offset: 3px }
+
+/* Microanimations */
+.fade-in { animation: fadeIn .36s cubic-bezier(.2,.9,.2,1) both; }
+@keyframes fadeIn { from { opacity:0; transform: translateY(8px) } to { opacity:1; transform:none } }
+
+/* subtle slide for panels to add depth */
+.slide-up { animation: slideUp .36s cubic-bezier(.2,.9,.2,1) both; }
+@keyframes slideUp { from { opacity:0; transform: translateY(10px) } to { opacity:1; transform:none } }
+
+/* responsive tweaks */
+@media (max-width: 900px){ .inner-card{ padding:0 } .card-body{ padding:16px } .center-card{ padding:14px } .heading::after{ display:none } 
+  .center-card{ width: calc(100% - 32px) }
+  .panel-list .cred-row{ grid-template-columns: 28px 1fr 1fr auto }
+}
+

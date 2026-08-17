@@ -1,0 +1,47 @@
+# Dependency directories
+node_modules/
+
+# Environment files
+.env
+
+# SQLite databases and backups
+*.db
+*.sqlite
+*.sqlite3
+data.db
+data-backup-*.db
+
+# Logs
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Editor directories and files
+.vscode/
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+
+# Optional: build output
+dist/
+build/
+
+# Ignore local secrets/config
+secrets/
+credentials.json
+
+# Ignore coverage reports
+coverage/
+
+# Ignore temporary files
+*.tmp
+*.temp
+~*
+
+# Ignore generated files
+public/*.map
