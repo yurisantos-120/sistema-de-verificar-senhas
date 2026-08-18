@@ -125,17 +125,58 @@ async function loadCreds(){
   try{ const cc = document.getElementById('credCount'); if (cc) cc.textContent = (creds || []).length; } catch(e){ }
 }
 
+async function loadProfiles(){
+  const profiles = await api('/api/profiles');
+  const ul = document.getElementById('profiles');
+  const select = document.getElementById('targetProfileId');
+  if (ul) ul.innerHTML = '';
+  if (select) select.innerHTML = '<option value="">Sem perfil</option>';
+
+  for (let i = 0; i < profiles.length; i++) {
+    const profile = profiles[i];
+
+    if (ul) {
+      const li = document.createElement('li');
+      li.className = 'd-flex justify-content-between align-items-center gap-2';
+      const label = document.createElement('span');
+      label.textContent = `${profile.name} (${profile.protocol.toUpperCase()} • ${profile.method})`;
+      const del = document.createElement('button');
+      del.type = 'button';
+      del.className = 'btn btn-sm btn-outline-danger';
+      del.textContent = 'Remover';
+      del.onclick = async () => {
+        if (!confirm(`Remover perfil ${profile.name}?`)) return;
+        try {
+          await api('/api/profiles/' + profile.id, 'DELETE');
+          loadProfiles();
+        } catch (e) {
+          alert(e && e.error ? e.error : 'Erro ao remover perfil');
+        }
+      };
+      li.appendChild(label); li.appendChild(del); ul.appendChild(li);
+    }
+
+    if (select) {
+      const opt = document.createElement('option');
+      opt.value = profile.id;
+      opt.textContent = profile.name;
+      select.appendChild(opt);
+    }
+  }
+}
+
 async function loadTargets(){
   const t = await api('/api/targets');
   const ul = document.getElementById('targets'); ul.innerHTML='';
   const sel = document.getElementById('selectTarget'); sel.innerHTML='';
   for (let i = 0; i < t.length; i++) {
     const tg = t[i];
+    const descriptor = tg.profile_name ? `${tg.host || tg.url || 'host'}${tg.port ? ':' + tg.port : ''} — ${tg.profile_name}` : (tg.url || tg.host || 'Alvo sem URL');
     const li = document.createElement('li');
     const label = document.createElement('div');
     label.className = 'd-flex flex-column';
     const text = document.createElement('span');
-    text.textContent = `${i+1}. ${tg.url}`;
+    text.textContent = `${i+1}. ${descriptor}`;
     text.className = 'text-truncate';
     label.appendChild(text);
 
@@ -149,7 +190,7 @@ async function loadTargets(){
     copyBtn.innerHTML = ICONS.clipboard;
     copyBtn.onclick = async () => {
       const defaultHTML = ICONS.clipboard;
-      try { await navigator.clipboard.writeText(tg.url); copyBtn.innerHTML = ICONS.check + '<span class="visually-hidden">Copiado</span>'; setTimeout(()=>copyBtn.innerHTML = defaultHTML,900); } catch { alert('Falha ao copiar'); }
+      try { await navigator.clipboard.writeText(tg.url || ''); copyBtn.innerHTML = ICONS.check + '<span class="visually-hidden">Copiado</span>'; setTimeout(()=>copyBtn.innerHTML = defaultHTML,900); } catch { alert('Falha ao copiar'); }
     };
 
     const del = document.createElement('button');
@@ -173,10 +214,9 @@ async function loadTargets(){
     ul.appendChild(li);
 
     const opt = document.createElement('option');
-    opt.value = tg.id; opt.textContent = `${i+1}. ${tg.url}`;
+    opt.value = tg.id; opt.textContent = `${i+1}. ${descriptor}`;
     sel.appendChild(opt);
   }
-  // update target count display when present
   try{ const tc = document.getElementById('targetCount'); if (tc) tc.textContent = (t || []).length; } catch(e){ }
 }
 
@@ -189,10 +229,51 @@ document.getElementById('addCred').onclick = async ()=>{
 };
 
 document.getElementById('addTarget').onclick = async ()=>{
-  const url = document.getElementById('targetUrl').value;
-  await api('/api/targets','POST',{url});
-  document.getElementById('targetUrl').value='';
+  const host = document.getElementById('targetHost').value.trim();
+  const port = document.getElementById('targetPort').value;
+  const profileId = document.getElementById('targetProfileId').value;
+  const url = document.getElementById('targetUrl').value.trim();
+
+  if (profileId) {
+    if (!host) return alert('Informe o host ou IP do alvo para o perfil selecionado.');
+    await api('/api/targets', 'POST', { host, port: port || null, profileId: Number(profileId) });
+    document.getElementById('targetHost').value = '';
+    document.getElementById('targetPort').value = '';
+    document.getElementById('targetProfileId').value = '';
+  } else {
+    if (!url) return alert('Informe a URL do alvo ou selecione um perfil.');
+    await api('/api/targets', 'POST', { url });
+    document.getElementById('targetUrl').value = '';
+  }
   loadTargets();
+};
+
+document.getElementById('addProfile').onclick = async ()=>{
+  const payload = {
+    name: document.getElementById('profileName').value.trim(),
+    protocol: document.getElementById('profileProtocol').value,
+    login_path: document.getElementById('profileLoginPath').value.trim(),
+    method: document.getElementById('profileMethod').value,
+    username_field: document.getElementById('profileUsernameField').value.trim(),
+    password_field: document.getElementById('profilePasswordField').value.trim(),
+    success_redirect: document.getElementById('profileSuccessRedirect').value.trim(),
+    logout_path: document.getElementById('profileLogoutPath').value.trim()
+  };
+
+  try {
+    await api('/api/profiles', 'POST', payload);
+    document.getElementById('profileName').value = '';
+    document.getElementById('profileProtocol').value = 'http';
+    document.getElementById('profileLoginPath').value = '';
+    document.getElementById('profileMethod').value = 'POST';
+    document.getElementById('profileUsernameField').value = '';
+    document.getElementById('profilePasswordField').value = '';
+    document.getElementById('profileSuccessRedirect').value = '';
+    document.getElementById('profileLogoutPath').value = '';
+    await loadProfiles();
+  } catch (e) {
+    alert(e && e.error ? e.error : 'Erro ao criar perfil');
+  }
 };
 
 const RESULTS_PREVIEW_MAX = 8000; // chars before truncation
@@ -460,7 +541,7 @@ function wireResultsToolbar(){
 }
 
 // inicialização
-loadCreds(); loadTargets();
+loadCreds(); loadProfiles(); loadTargets();
 wireResultsToolbar();
 
 // small UI wiring: toggle password input visibility

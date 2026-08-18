@@ -50,7 +50,21 @@
                   <label for="selectTarget" class="form-label small">Alvo salvo</label>
                   <select id="selectTarget" class="form-select mb-3"></select>
 
-                  <label for="targetUrl" class="form-label small">URL do alvo</label>
+                  <label for="targetHost" class="form-label small">IP ou host</label>
+                  <input id="targetHost" name="targetHost" type="text" class="form-control mb-2" placeholder="192.168.23.45" aria-label="host do alvo">
+
+                  <div class="row gx-2">
+                    <div class="col-6">
+                      <label for="targetPort" class="form-label small">Porta</label>
+                      <input id="targetPort" name="targetPort" type="number" min="1" max="65535" class="form-control mb-2" placeholder="8080">
+                    </div>
+                    <div class="col-6">
+                      <label for="targetProfileId" class="form-label small">Perfil</label>
+                      <select id="targetProfileId" class="form-select mb-2"></select>
+                    </div>
+                  </div>
+
+                  <label for="targetUrl" class="form-label small">URL do alvo (compatibilidade)</label>
                   <input id="targetUrl" name="targetUrl" type="url" class="form-control mb-3" placeholder="http://100.65.39.75:8080/admin/login.asp" aria-label="alvo">
 
                   <div class="row gx-2">
@@ -70,6 +84,57 @@
                   <div class="d-flex gap-2 mt-2">
                     <button id="addCred" class="btn btn-accent flex-grow-1">Adicionar credencial</button>
                     <button id="addTarget" class="btn btn-outline-light">Adicionar alvo</button>
+                  </div>
+
+                  <div class="mt-4">
+                    <h5 class="card-title">Perfis de equipamento</h5>
+                    <div class="row g-2 mt-2">
+                      <div class="col-12">
+                        <label for="profileName" class="form-label small">Nome do perfil</label>
+                        <input id="profileName" type="text" class="form-control" placeholder="Realtek">
+                      </div>
+                      <div class="col-6">
+                        <label for="profileProtocol" class="form-label small">Protocolo</label>
+                        <select id="profileProtocol" class="form-select">
+                          <option value="http">HTTP</option>
+                          <option value="https">HTTPS</option>
+                        </select>
+                      </div>
+                      <div class="col-6">
+                        <label for="profileMethod" class="form-label small">Método</label>
+                        <select id="profileMethod" class="form-select">
+                          <option value="POST">POST</option>
+                          <option value="BASIC">BASIC</option>
+                        </select>
+                      </div>
+                      <div class="col-12">
+                        <label for="profileLoginPath" class="form-label small">Caminho de login</label>
+                        <input id="profileLoginPath" type="text" class="form-control" placeholder="/admin/login.asp">
+                      </div>
+                      <div class="col-6">
+                        <label for="profileUsernameField" class="form-label small">Campo usuário</label>
+                        <input id="profileUsernameField" type="text" class="form-control" placeholder="username">
+                      </div>
+                      <div class="col-6">
+                        <label for="profilePasswordField" class="form-label small">Campo senha</label>
+                        <input id="profilePasswordField" type="text" class="form-control" placeholder="password">
+                      </div>
+                      <div class="col-6">
+                        <label for="profileSuccessRedirect" class="form-label small">Sucesso após login</label>
+                        <input id="profileSuccessRedirect" type="text" class="form-control" placeholder="/index">
+                      </div>
+                      <div class="col-6">
+                        <label for="profileLogoutPath" class="form-label small">Logout</label>
+                        <input id="profileLogoutPath" type="text" class="form-control" placeholder="/boaform/admin/formLogout">
+                      </div>
+                    </div>
+                    <div class="d-flex gap-2 mt-3">
+                      <button id="addProfile" class="btn btn-outline-light flex-grow-1">Salvar perfil</button>
+                    </div>
+                    <div class="mt-3">
+                      <div class="small text-muted mb-2">Perfis cadastrados</div>
+                      <ul id="profiles" class="list-unstyled panel-list mb-0"></ul>
+                    </div>
                   </div>
 
                   <div class="d-flex gap-2 mt-3">

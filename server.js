@@ -15,6 +15,239 @@ const PORT = process.env.PORT || 3000;
 app.use(express.json());
 app.use(express.static(path.join(__dirname, 'public')));
 
+function normalizeProfileRow(profile) {
+  if (!profile) return null;
+  return {
+    id: profile.id,
+    name: profile.name,
+    protocol: profile.protocol,
+    login_path: profile.login_path,
+    method: profile.method,
+    username_field: profile.username_field,
+    password_field: profile.password_field,
+    success_redirect: profile.success_redirect,
+    logout_path: profile.logout_path,
+    created_at: profile.created_at
+  };
+}
+
+function buildTargetLoginUrl(target, profile) {
+  if (!target) return null;
+
+  if (profile) {
+    const protocol = (profile.protocol || 'http').toLowerCase();
+    const host = target.host || (target.url ? new URL(target.url).hostname : '');
+    const portValue = target.port || (target.url ? new URL(target.url).port : '');
+    const loginPath = profile.login_path || '/';
+    const defaultPort = protocol === 'https' ? 443 : 80;
+    let portSegment = '';
+
+    if (portValue && Number(portValue) !== defaultPort) {
+      portSegment = `:${portValue}`;
+    }
+
+    return `${protocol}://${host}${portSegment}${loginPath.startsWith('/') ? loginPath : `/${loginPath}`}`;
+  }
+
+  return target.url || null;
+}
+
+function getProfileDataForTarget(target, callback) {
+  if (!target || !target.profile_id) {
+    return callback(null, null);
+  }
+
+  db.get('SELECT * FROM profiles WHERE id = ?', [target.profile_id], (err, profile) => {
+    if (err) return callback(err, null);
+    callback(null, normalizeProfileRow(profile));
+  });
+}
+
+function getTargetUrlForDisplay(target) {
+  if (!target) return '';
+  if (target.url && !target.profile_id) return target.url;
+  if (target.profile_id && target.host) {
+    return `${target.host}${target.port ? `:${target.port}` : ''}`;
+  }
+  return target.url || '';
+}
+
+function parseLoginForm(bodyText, pageUrl) {
+  const $ = cheerio.load(bodyText || '');
+  const form = $('form').first();
+  if (!form || !form.length) {
+    return { actionUrl: pageUrl, method: 'GET', inputs: [] };
+  }
+
+  const method = String(form.attr('method') || 'GET').toUpperCase();
+  const action = form.attr('action') || pageUrl;
+  const inputs = [];
+
+  form.find('input, textarea, select').each((_, el) => {
+    const field = $(el);
+    const name = field.attr('name');
+    if (!name) return;
+
+    inputs.push({
+      name,
+      value: field.attr('value') || '',
+      type: (field.attr('type') || 'text').toLowerCase(),
+      checked: field.attr('checked') !== undefined,
+      disabled: field.attr('disabled') !== undefined
+    });
+  });
+
+  return {
+    actionUrl: new URL(action, pageUrl).href,
+    method,
+    inputs
+  };
+}
+
+function buildProfileFormPayload(formInputs, profile, username, password) {
+  const payload = {};
+
+  for (const input of formInputs) {
+    const name = input.name;
+    if (!name) continue;
+    if (['submit', 'button', 'reset'].includes((input.type || '').toLowerCase())) continue;
+    if (input.type === 'checkbox' && !input.checked) continue;
+    if (input.disabled) continue;
+
+    if (name === profile.username_field) {
+      payload[name] = username;
+      continue;
+    }
+    if (name === profile.password_field) {
+      payload[name] = password;
+      continue;
+    }
+
+    payload[name] = input.value ?? '';
+  }
+
+  return payload;
+}
+
+async function performProfileLogout(profile, loginUrl, sessionJar) {
+  if (!profile || !profile.logout_path) {
+    return { status: 'logout_inconclusive', success: false, message: 'Perfil sem caminho de logout definido.' };
+  }
+
+  try {
+    const logoutUrl = new URL(profile.logout_path, loginUrl).href;
+    const client = wrapper(axios.create({ jar: sessionJar, withCredentials: true, proxy: false }));
+    const response = await client.get(logoutUrl, { validateStatus: null, maxRedirects: 0, timeout: 10000, proxy: false });
+    const body = typeof response.data === 'string' ? response.data : JSON.stringify(response.data || '');
+    const preview = safeBodyPreview(body, 300);
+    const successText = /OK:\s*logout successfully!|logged out|logout success|logout successfully|sair com sucesso|logout realizado/i.test(body);
+
+    if (successText) {
+      return { status: 'logout_success', success: true, message: 'Logout realizado com sucesso.', preview };
+    }
+
+    return { status: 'logout_inconclusive', success: false, message: 'O logout foi solicitado, mas a resposta não confirmou saída.', preview };
+  } catch (err) {
+    const message = err && err.message ? err.message : 'Erro ao tentar logout do perfil.';
+    return { status: 'logout_failed', success: false, message };
+  }
+}
+
+async function runProfileLogin(target, profile, username, password) {
+  const loginUrl = buildTargetLoginUrl(target, profile);
+  if (!loginUrl) {
+    return { status: 'inconclusive', success: false, reason: 'missing-login-url', message: 'URL de login do perfil não pôde ser montada.' };
+  }
+
+  const jar = new CookieJar();
+  const client = wrapper(axios.create({ jar, withCredentials: true, proxy: false }));
+
+  try {
+    const initial = await client.get(loginUrl, { validateStatus: null, maxRedirects: 0, timeout: 10000, proxy: false });
+    const bodyText = typeof initial.data === 'string' ? initial.data : JSON.stringify(initial.data || '');
+    const location = (initial.headers && (initial.headers.location || initial.headers.Location)) || '';
+    const pageInfo = parseLoginForm(bodyText, loginUrl);
+
+    if (profile.method === 'BASIC') {
+      const basicResult = await tryBasicAuth(loginUrl, username, password, jar);
+      const rawText = typeof basicResult.rawBody === 'string' ? basicResult.rawBody : JSON.stringify(basicResult.rawBody || '');
+      const thingLocation = (basicResult.headers && (basicResult.headers.location || basicResult.headers.Location)) || '';
+      const successRedirect = profile.success_redirect || '/index';
+      const success = /302|301/.test(String(basicResult.status)) && thingLocation && thingLocation.toLowerCase().includes(successRedirect.toLowerCase())
+        || rawText.toLowerCase().includes(successRedirect.toLowerCase().replace(/\//g, ''))
+        || /welcome|dashboard|logged in|success|login successful|index/i.test(rawText);
+
+      const res = {
+        status: success ? 'credential_found' : (/invalid|incorrect|failed|error/i.test(rawText) ? 'credential_invalid' : 'inconclusive'),
+        success,
+        reason: success ? 'profile-basic-success' : 'profile-basic-check',
+        httpStatus: basicResult.status,
+        location: thingLocation,
+        inconclusive: !success && !/invalid|incorrect|failed|error/i.test(rawText),
+        snippet: safeBodyPreview(rawText, 800),
+        cookies: jar.getCookiesSync ? jar.getCookiesSync(loginUrl) : [],
+        sessionJar: jar,
+        isProfile: true
+      };
+
+      if (success) {
+        res.logout = await performProfileLogout(profile, loginUrl, jar);
+      }
+
+      return res;
+    }
+
+    const actionUrl = pageInfo.actionUrl || loginUrl;
+    const formPayload = buildProfileFormPayload(pageInfo.inputs, profile, username, password);
+    const answer = await client.post(actionUrl, new URLSearchParams(formPayload).toString(), {
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      validateStatus: null,
+      maxRedirects: 0,
+      timeout: 10000,
+      proxy: false
+    });
+
+    const rawText = typeof answer.data === 'string' ? answer.data : JSON.stringify(answer.data || '');
+    const redirectLocation = (answer.headers && (answer.headers.location || answer.headers.Location)) || location || '';
+    const successRedirect = profile.success_redirect || '/index';
+    const success = Boolean(
+      redirectLocation && redirectLocation.toLowerCase().includes(successRedirect.toLowerCase())
+    ) || /success|welcome|dashboard|logged in|index|home/i.test(rawText)
+      && !/invalid|incorrect|failed|error|senha incorreta|credencial inválida|user name|password/i.test(rawText);
+
+    const result = {
+      status: success ? 'credential_found' : (/invalid|incorrect|failed|error|senha incorreta|credencial inválida|invalid username|invalid password/i.test(rawText) ? 'credential_invalid' : 'inconclusive'),
+      success,
+      reason: success ? 'profile-post-success' : 'profile-post-check',
+      httpStatus: answer.status,
+      location: redirectLocation,
+      inconclusive: !success && !/invalid|incorrect|failed|error|senha incorreta|credencial inválida|invalid username|invalid password/i.test(rawText),
+      snippet: safeBodyPreview(rawText, 800),
+      cookies: jar.getCookiesSync ? jar.getCookiesSync(loginUrl) : [],
+      sessionJar: jar,
+      isProfile: true
+    };
+
+    if (success) {
+      result.logout = await performProfileLogout(profile, loginUrl, jar);
+    }
+
+    return result;
+  } catch (err) {
+    const message = err && err.message ? err.message : 'Erro ao testar perfil.';
+    return {
+      status: 'unreachable',
+      success: false,
+      reason: 'profile-request-error',
+      message,
+      httpStatus: null,
+      inconclusive: true,
+      snippet: message,
+      isProfile: true
+    };
+  }
+}
+
 // --- CRUD Credenciais ---
 app.get('/api/credentials', (req, res) => {
   db.all('SELECT * FROM credentials', (err, rows) => {
@@ -39,20 +272,137 @@ app.delete('/api/credentials/:id', (req, res) => {
   });
 });
 
+// --- CRUD Profiles ---
+app.get('/api/profiles', (req, res) => {
+  db.all('SELECT * FROM profiles ORDER BY name ASC', (err, rows) => {
+    if (err) return res.status(500).json({ error: err.message });
+    res.json(rows.map(normalizeProfileRow));
+  });
+});
+
+app.post('/api/profiles', (req, res) => {
+  const profile = req.body || {};
+  const name = String(profile.name || '').trim();
+  const protocol = String(profile.protocol || '').trim().toLowerCase();
+  const loginPath = String(profile.login_path || '').trim();
+  const method = String(profile.method || '').trim().toUpperCase();
+  const usernameField = String(profile.username_field || '').trim();
+  const passwordField = String(profile.password_field || '').trim();
+  const successRedirect = String(profile.success_redirect || '').trim();
+  const logoutPath = String(profile.logout_path || '').trim();
+
+  if (!name) return res.status(400).json({ error: 'Nome do perfil é obrigatório.' });
+  if (!['http', 'https'].includes(protocol)) return res.status(400).json({ error: 'Protocolo deve ser http ou https.' });
+  if (!loginPath || !loginPath.startsWith('/')) return res.status(400).json({ error: 'Caminho de login deve começar com /.' });
+  if (!['POST', 'BASIC'].includes(method)) return res.status(400).json({ error: 'Método deve ser POST ou BASIC.' });
+  if (!usernameField) return res.status(400).json({ error: 'Campo do usuário é obrigatório.' });
+  if (!passwordField) return res.status(400).json({ error: 'Campo da senha é obrigatório.' });
+  if (!successRedirect || !successRedirect.startsWith('/')) return res.status(400).json({ error: 'Caminho de sucesso deve começar com /.' });
+  if (!logoutPath || !logoutPath.startsWith('/')) return res.status(400).json({ error: 'Caminho de logout deve começar com /.' });
+
+  db.run(
+    'INSERT INTO profiles (name, protocol, login_path, method, username_field, password_field, success_redirect, logout_path) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+    [name, protocol, loginPath, method, usernameField, passwordField, successRedirect, logoutPath],
+    function (err) {
+      if (err) {
+        if (err.code === 'SQLITE_CONSTRAINT_UNIQUE') {
+          return res.status(409).json({ error: 'Já existe um perfil com esse nome.' });
+        }
+        return res.status(500).json({ error: err.message });
+      }
+
+      db.get('SELECT * FROM profiles WHERE id = ?', [this.lastID], (profileErr, row) => {
+        if (profileErr) return res.status(500).json({ error: profileErr.message });
+        res.status(201).json(normalizeProfileRow(row));
+      });
+    }
+  );
+});
+
+app.delete('/api/profiles/:id', (req, res) => {
+  db.get('SELECT COUNT(*) as count FROM targets WHERE profile_id = ?', [req.params.id], (err, row) => {
+    if (err) return res.status(500).json({ error: err.message });
+    if (row && row.count > 0) {
+      return res.status(400).json({ error: 'Não é permitido remover um perfil que esteja vinculado a algum alvo.' });
+    }
+
+    db.run('DELETE FROM profiles WHERE id = ?', [req.params.id], function (deleteErr) {
+      if (deleteErr) return res.status(500).json({ error: deleteErr.message });
+      res.json({ deleted: this.changes });
+    });
+  });
+});
+
 // --- CRUD Targets ---
 app.get('/api/targets', (req, res) => {
-  db.all('SELECT * FROM targets', (err, rows) => {
+  db.all(`SELECT t.*, p.name AS profile_name, p.protocol, p.login_path, p.method, p.username_field, p.password_field, p.success_redirect, p.logout_path
+          FROM targets t
+          LEFT JOIN profiles p ON p.id = t.profile_id
+          ORDER BY t.id ASC`, (err, rows) => {
     if (err) return res.status(500).json({ error: err.message });
-    res.json(rows);
+
+    const mapped = rows.map((row) => {
+      const profile = row.profile_id ? normalizeProfileRow({
+        id: row.profile_id,
+        name: row.profile_name,
+        protocol: row.protocol,
+        login_path: row.login_path,
+        method: row.method,
+        username_field: row.username_field,
+        password_field: row.password_field,
+        success_redirect: row.success_redirect,
+        logout_path: row.logout_path
+      }) : null;
+
+      return {
+        id: row.id,
+        url: row.url || buildTargetLoginUrl({ host: row.host, port: row.port, url: row.url }, profile),
+        host: row.host,
+        port: row.port,
+        profile_id: row.profile_id,
+        profile: profile,
+        profile_name: row.profile_name || null,
+        created_at: row.created_at
+      };
+    });
+
+    res.json(mapped);
   });
 });
 
 app.post('/api/targets', (req, res) => {
-  const { url } = req.body;
+  const { url, host, port, profileId } = req.body || {};
+
+  if (profileId) {
+    const normalizedHost = String(host || '').trim();
+    const profileIdNumber = Number(profileId);
+
+    if (!normalizedHost) return res.status(400).json({ error: 'Host ou IP do alvo é obrigatório quando houver perfil.' });
+    if (!Number.isInteger(profileIdNumber) || profileIdNumber <= 0) return res.status(400).json({ error: 'profileId inválido.' });
+    if (port !== undefined && port !== null && port !== '') {
+      const portNumber = Number(port);
+      if (!Number.isInteger(portNumber) || portNumber < 1 || portNumber > 65535) {
+        return res.status(400).json({ error: 'Porta deve estar entre 1 e 65535.' });
+      }
+    }
+
+    db.get('SELECT * FROM profiles WHERE id = ?', [profileIdNumber], (err, profile) => {
+      if (err) return res.status(500).json({ error: err.message });
+      if (!profile) return res.status(404).json({ error: 'Perfil não encontrado.' });
+
+      const finalUrl = buildTargetLoginUrl({ host: normalizedHost, port: port !== undefined && port !== null && port !== '' ? Number(port) : null }, profile);
+      db.run('INSERT INTO targets (url, host, port, profile_id) VALUES (?, ?, ?, ?)', [finalUrl, normalizedHost, port !== undefined && port !== null && port !== '' ? Number(port) : null, profileIdNumber], function(insertErr) {
+        if (insertErr) return res.status(500).json({ error: insertErr.message });
+        res.status(201).json({ id: this.lastID, url: finalUrl, host: normalizedHost, port: port !== undefined && port !== null && port !== '' ? Number(port) : null, profile_id: profileIdNumber, profile: normalizeProfileRow(profile) });
+      });
+    });
+    return;
+  }
+
   if (!url) return res.status(400).json({ error: 'url obrigatória' });
-  db.run('INSERT INTO targets (url) VALUES (?)', [url], function(err){
+  db.run('INSERT INTO targets (url, host, port, profile_id) VALUES (?, NULL, NULL, NULL)', [url], function(err){
     if (err) return res.status(500).json({ error: err.message });
-    res.json({ id: this.lastID, url });
+    res.status(201).json({ id: this.lastID, url });
   });
 });
 
@@ -679,9 +1029,12 @@ app.post('/api/checks/run', async (req, res) => {
   const { targetId, credentialIds } = req.body;
   if (!targetId) return res.status(400).json({ error: 'targetId obrigatório' });
 
-  db.get('SELECT * FROM targets WHERE id = ?', [targetId], async (err, target) => {
+  db.get('SELECT t.*, p.* FROM targets t LEFT JOIN profiles p ON p.id = t.profile_id WHERE t.id = ?', [targetId], async (err, target) => {
     if (err) return res.status(500).json({ error: err.message });
     if (!target) return res.status(404).json({ error: 'target não encontrado' });
+
+    const profile = target.profile_id ? normalizeProfileRow(target) : null;
+    const targetUrlToTest = buildTargetLoginUrl({ host: target.host, port: target.port, url: target.url }, profile) || target.url;
 
     let credentials = [];
     if (Array.isArray(credentialIds) && credentialIds.length) {
@@ -702,7 +1055,7 @@ app.post('/api/checks/run', async (req, res) => {
     async function runTestsSequentially() {
       const results = [];
 
-      const accessibility = await checkTargetAccessibility(target.url);
+      const accessibility = await checkTargetAccessibility(targetUrlToTest);
       if (accessibility.status === 'unreachable') {
         return res.json({ status: 'unreachable', success: false, message: accessibility.message || 'Equipamento inacessível.' });
       }
@@ -713,7 +1066,52 @@ app.post('/api/checks/run', async (req, res) => {
         return res.json({ status: 'inconclusive', success: false, message: accessibility.message || 'Diagnóstico de acessibilidade inconclusivo.' });
       }
 
-      const authState = await checkAuthentication(target.url);
+      if (profile) {
+        const authCheck = await runProfileLogin({ host: target.host, port: target.port, url: targetUrlToTest }, profile, credentials[0]?.username || '', credentials[0]?.password || '');
+        if (!credentials.length) {
+          return res.json({ status: 'no_credentials', success: false, message: 'Não há credenciais cadastradas para testar.' });
+        }
+
+        for (const cred of credentials) {
+          const outcome = await runProfileLogin({ host: target.host, port: target.port, url: targetUrlToTest }, profile, cred.username, cred.password);
+          const messageObj = {
+            status: outcome.status,
+            reason: outcome.reason || '',
+            snippet: outcome.snippet || '',
+            cookies: outcome.cookies || [],
+            inconclusive: !!outcome.inconclusive,
+            logout: outcome.logout || null
+          };
+
+          db.run('INSERT INTO checks (target_id, username, password, success, status_code, message) VALUES (?, ?, ?, ?, ?, ?)',
+            [targetId, cred.username, cred.password, outcome.success ? 1 : 0, outcome.httpStatus || outcome.status || null, JSON.stringify(messageObj)], function(err4) {
+              if (err4) console.error('DB insert error', err4);
+            });
+
+          results.push({
+            username: cred.username,
+            password: cred.password,
+            status: outcome.status,
+            success: outcome.success,
+            reason: outcome.reason,
+            inconclusive: !!outcome.inconclusive,
+            httpStatus: outcome.httpStatus || null,
+            location: outcome.location || null,
+            logout: outcome.logout || null
+          });
+
+          if (outcome.status === 'credential_found') {
+            return res.json({ target: targetUrlToTest, status: outcome.status, success: true, username: cred.username, results, logout: outcome.logout || null });
+          }
+
+          if (outcome.status === 'credential_invalid') continue;
+          if (outcome.status === 'inconclusive') continue;
+        }
+
+        return res.json({ target: targetUrlToTest, status: 'no_valid_credential', success: false, results });
+      }
+
+      const authState = await checkAuthentication(targetUrlToTest);
       if (authState.status === 'unreachable') {
         return res.json({ status: 'unreachable', success: false, message: authState.message || 'Equipamento inacessível.' });
       }
@@ -721,11 +1119,11 @@ app.post('/api/checks/run', async (req, res) => {
         return res.json({ status: 'already_authenticated', success: false, message: authState.message || 'O equipamento já possui uma sessão administrativa ativa. A verificação de credenciais não foi iniciada.' });
       }
       if (authState.status === 'inconclusive') {
-        return res.json({ status: 'inconclusive', success: false, message: authState.message || 'Resposta de /status.asp não permitiu determinar se há sessão administrativa ativa.' });
+        return res.json({ status: 'inconclusive', success: false, message: authState.message || 'Resposta da página de login não permitiu determinar o estado da sessão.' });
       }
 
       for (const cred of credentials) {
-        const outcome = await detectAndTest(target.url, cred.username, cred.password);
+        const outcome = await detectAndTest(targetUrlToTest, cred.username, cred.password);
         const messageObj = {
           status: outcome.status,
           reason: outcome.reason || '',
@@ -735,7 +1133,7 @@ app.post('/api/checks/run', async (req, res) => {
         };
 
         db.run('INSERT INTO checks (target_id, username, password, success, status_code, message) VALUES (?, ?, ?, ?, ?, ?)',
-          [targetId, cred.username, cred.password, outcome.success ? 1 : 0, outcome.httpStatus || outcome.status || null, JSON.stringify(messageObj)], function(err4){
+          [targetId, cred.username, cred.password, outcome.success ? 1 : 0, outcome.httpStatus || outcome.status || null, JSON.stringify(messageObj)], function(err4) {
             if (err4) console.error('DB insert error', err4);
           });
 
@@ -751,25 +1149,21 @@ app.post('/api/checks/run', async (req, res) => {
         });
 
         if (outcome.status === 'credential_found') {
-          // Perform logout using the same session jar returned by detectAndTest
           let logoutResult = { status: 'logout_inconclusive', success: false, message: 'Logout not attempted.' };
           try {
             if (outcome.sessionJar) {
-              logoutResult = await logoutSession(target.url, outcome.sessionJar);
-            } else {
-              console.log('[runTestsSequentially] no sessionJar available to perform logout for', cred.username);
-              logoutResult = { status: 'logout_inconclusive', success: false, message: 'Session jar not available.' };
+              logoutResult = await logoutSession(targetUrlToTest, outcome.sessionJar);
             }
           } catch (e) {
             console.log('[runTestsSequentially] logout error', e && e.message ? e.message : e);
             logoutResult = { status: 'logout_failed', success: false, message: e && e.message ? e.message : 'Logout exception' };
           }
 
-          return res.json({ target: target.url, status: outcome.status, success: outcome.success, username: cred.username, results, logout: logoutResult });
+          return res.json({ target: targetUrlToTest, status: outcome.status, success: outcome.success, username: cred.username, results, logout: logoutResult });
         }
 
         if (outcome.status === 'already_authenticated') {
-          return res.json({ target: target.url, status: outcome.status, success: outcome.success, username: cred.username, results });
+          return res.json({ target: targetUrlToTest, status: outcome.status, success: outcome.success, username: cred.username, results });
         }
 
         if (outcome.status === 'credential_invalid') continue;
@@ -777,7 +1171,7 @@ app.post('/api/checks/run', async (req, res) => {
       }
 
       const finalStatus = results.some(r => r.status === 'credential_found') ? 'credential_found' : 'no_valid_credential';
-      return res.json({ target: target.url, status: finalStatus, success: false, results });
+      return res.json({ target: targetUrlToTest, status: finalStatus, success: false, results });
     }
   });
 });

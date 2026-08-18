@@ -4,30 +4,79 @@ const dbPath = path.join(__dirname, 'data.db');
 
 const db = new sqlite3.Database(dbPath);
 
-// Inicializar tabelas
-db.serialize(() => {
-  db.run(`CREATE TABLE IF NOT EXISTS credentials (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    username TEXT NOT NULL,
-    password TEXT NOT NULL
-  )`);
+function columnExists(table, columnName) {
+  return new Promise((resolve, reject) => {
+    db.all(`PRAGMA table_info(${table})`, (err, rows) => {
+      if (err) return reject(err);
+      resolve(rows.some((row) => row.name === columnName));
+    });
+  });
+}
 
-  db.run(`CREATE TABLE IF NOT EXISTS targets (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    url TEXT NOT NULL
-  )`);
+async function ensureTargetColumns() {
+  const existsHost = await columnExists('targets', 'host');
+  if (!existsHost) {
+    db.run('ALTER TABLE targets ADD COLUMN host TEXT');
+  }
 
-  db.run(`CREATE TABLE IF NOT EXISTS checks (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    target_id INTEGER,
-    username TEXT,
-    password TEXT,
-    success INTEGER,
-    status_code INTEGER,
-    message TEXT,
-    checked_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-    FOREIGN KEY(target_id) REFERENCES targets(id)
-  )`);
-});
+  const existsPort = await columnExists('targets', 'port');
+  if (!existsPort) {
+    db.run('ALTER TABLE targets ADD COLUMN port INTEGER');
+  }
+
+  const existsProfileId = await columnExists('targets', 'profile_id');
+  if (!existsProfileId) {
+    db.run('ALTER TABLE targets ADD COLUMN profile_id INTEGER');
+  }
+}
+
+function initializeDatabase() {
+  db.serialize(() => {
+    db.run(`CREATE TABLE IF NOT EXISTS credentials (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      username TEXT NOT NULL,
+      password TEXT NOT NULL
+    )`);
+
+    db.run(`CREATE TABLE IF NOT EXISTS profiles (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      name TEXT NOT NULL UNIQUE,
+      protocol TEXT NOT NULL CHECK (protocol IN ('http', 'https')),
+      login_path TEXT NOT NULL,
+      method TEXT NOT NULL CHECK (method IN ('POST', 'BASIC')),
+      username_field TEXT NOT NULL,
+      password_field TEXT NOT NULL,
+      success_redirect TEXT NOT NULL,
+      logout_path TEXT NOT NULL,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    )`);
+
+    db.run(`CREATE TABLE IF NOT EXISTS targets (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      url TEXT,
+      host TEXT,
+      port INTEGER,
+      profile_id INTEGER,
+      FOREIGN KEY(profile_id) REFERENCES profiles(id)
+    )`);
+
+    db.run(`CREATE TABLE IF NOT EXISTS checks (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      target_id INTEGER,
+      username TEXT,
+      password TEXT,
+      success INTEGER,
+      status_code INTEGER,
+      message TEXT,
+      checked_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY(target_id) REFERENCES targets(id)
+    )`);
+
+    db.run('PRAGMA foreign_keys = ON');
+  });
+}
+
+initializeDatabase();
+ensureTargetColumns().catch((err) => console.error('Erro ao validar colunas da tabela targets:', err));
 
 module.exports = db;
