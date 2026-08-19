@@ -1,4 +1,4 @@
-const express = require('express');
+﻿const express = require('express');
 const path = require('path');
 const http = require('http');
 const https = require('https');
@@ -26,7 +26,8 @@ function normalizeProfileRow(profile) {
     username_field: profile.username_field,
     password_field: profile.password_field,
     success_redirect: profile.success_redirect,
-    logout_path: profile.logout_path,
+    logout_path: profile.logout_path || null,
+    logout_method: (profile.logout_method || 'GET').toUpperCase(),
     created_at: profile.created_at
   };
 }
@@ -130,14 +131,28 @@ function buildProfileFormPayload(formInputs, profile, username, password) {
 }
 
 async function performProfileLogout(profile, loginUrl, sessionJar) {
-  if (!profile || !profile.logout_path) {
-    return { status: 'logout_inconclusive', success: false, message: 'Perfil sem caminho de logout definido.' };
+  if (!profile) {
+    return { status: 'logout_inconclusive', success: false, message: 'Perfil ausente.' };
   }
 
+  // If logout_path is not provided, do not attempt logout but mark as inconclusive
+  if (!profile.logout_path) {
+    return { status: 'logout_inconclusive', success: false, message: 'Perfil não possui caminho de logout configurado.' };
+  }
+
+  const method = (profile.logout_method || 'GET').toUpperCase();
   try {
     const logoutUrl = new URL(profile.logout_path, loginUrl).href;
     const client = wrapper(axios.create({ jar: sessionJar, withCredentials: true, proxy: false }));
-    const response = await client.get(logoutUrl, { validateStatus: null, maxRedirects: 0, timeout: 10000, proxy: false });
+    let response;
+
+    if (method === 'POST') {
+      const formData = new URLSearchParams({ save: 'Sair', 'submit-url': profile.login_path || '/' }).toString();
+      response = await client.post(logoutUrl, formData, { headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, validateStatus: null, maxRedirects: 0, timeout: 10000, proxy: false });
+    } else {
+      response = await client.get(logoutUrl, { validateStatus: null, maxRedirects: 0, timeout: 10000, proxy: false });
+    }
+
     const body = typeof response.data === 'string' ? response.data : JSON.stringify(response.data || '');
     const preview = safeBodyPreview(body, 300);
     const successText = /OK:\s*logout successfully!|logged out|logout success|logout successfully|sair com sucesso|logout realizado/i.test(body);
@@ -289,7 +304,8 @@ app.post('/api/profiles', (req, res) => {
   const usernameField = String(profile.username_field || '').trim();
   const passwordField = String(profile.password_field || '').trim();
   const successRedirect = String(profile.success_redirect || '').trim();
-  const logoutPath = String(profile.logout_path || '').trim();
+  const logoutPath = profile.logout_path !== undefined && profile.logout_path !== null ? String(profile.logout_path || '').trim() : null;
+  const logoutMethod = String(profile.logout_method || 'GET').trim().toUpperCase();
 
   if (!name) return res.status(400).json({ error: 'Nome do perfil é obrigatório.' });
   if (!['http', 'https'].includes(protocol)) return res.status(400).json({ error: 'Protocolo deve ser http ou https.' });
@@ -298,11 +314,12 @@ app.post('/api/profiles', (req, res) => {
   if (!usernameField) return res.status(400).json({ error: 'Campo do usuário é obrigatório.' });
   if (!passwordField) return res.status(400).json({ error: 'Campo da senha é obrigatório.' });
   if (!successRedirect || !successRedirect.startsWith('/')) return res.status(400).json({ error: 'Caminho de sucesso deve começar com /.' });
-  if (!logoutPath || !logoutPath.startsWith('/')) return res.status(400).json({ error: 'Caminho de logout deve começar com /.' });
+  if (logoutPath && !logoutPath.startsWith('/')) return res.status(400).json({ error: 'Caminho de logout deve começar com / se informado.' });
+  if (!['GET', 'POST'].includes(logoutMethod)) return res.status(400).json({ error: 'logout_method deve ser GET ou POST.' });
 
   db.run(
-    'INSERT INTO profiles (name, protocol, login_path, method, username_field, password_field, success_redirect, logout_path) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-    [name, protocol, loginPath, method, usernameField, passwordField, successRedirect, logoutPath],
+    'INSERT INTO profiles (name, protocol, login_path, method, username_field, password_field, success_redirect, logout_path, logout_method) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    [name, protocol, loginPath, method, usernameField, passwordField, successRedirect, logoutPath, logoutMethod],
     function (err) {
       if (err) {
         if (err.code === 'SQLITE_CONSTRAINT_UNIQUE') {

@@ -47,7 +47,8 @@ function initializeDatabase() {
       username_field TEXT NOT NULL,
       password_field TEXT NOT NULL,
       success_redirect TEXT NOT NULL,
-      logout_path TEXT NOT NULL,
+      logout_path TEXT,
+      logout_method TEXT NOT NULL DEFAULT 'GET' CHECK (logout_method IN ('GET', 'POST')),
       created_at DATETIME DEFAULT CURRENT_TIMESTAMP
     )`);
 
@@ -77,6 +78,22 @@ function initializeDatabase() {
 }
 
 initializeDatabase();
+
+// Ensure target table columns exist (for upgrades)
 ensureTargetColumns().catch((err) => console.error('Erro ao validar colunas da tabela targets:', err));
+
+// Ensure profiles table has logout_method column (migration for older DBs)
+columnExists('profiles', 'logout_method')
+  .then((exists) => {
+    if (!exists) {
+      try {
+        db.run("ALTER TABLE profiles ADD COLUMN logout_method TEXT DEFAULT 'GET'");
+        console.log('Added logout_method column to profiles');
+      } catch (e) {
+        console.error('Failed to add logout_method column:', e);
+      }
+    }
+  })
+  .catch((e) => console.error('Erro ao verificar coluna logout_method:', e));
 
 module.exports = db;
